@@ -1,0 +1,7 @@
+/build*/
+*.ppm
+__pycache__/
+# Original game files are the user's own and never committed.
+RETAL.0*
+*.EXE
+*.LOG

@@ -1,0 +1,11 @@
+# The layout of the C source (doc/c_style.md). Run it through tools/format.py,
+# which leaves the data tables alone, and not on whole files by itself.
+Language: Cpp
+BasedOnStyle: Google
+Standard: c++03
+DerivePointerAlignment: false
+PointerAlignment: Right
+SortIncludes: Never
+ReflowComments: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortEnumsOnASingleLine: false

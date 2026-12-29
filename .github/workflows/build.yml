@@ -1,0 +1,105 @@
+name: build
+
+# A branch is tested through its pull request, so that a push to it does not
+# run everything twice.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # In a private repository Windows and macOS run only on demand ("Run
+        # workflow" on the Actions page), because their minutes cost more there.
+        # In a public one all minutes are free, and they always run.
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || !github.event.repository.private) && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL3 build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxss-dev libxtst-dev libwayland-dev \
+            libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev
+      - name: Configure
+        run: cmake --preset fetch-sdl3
+      - name: Build
+        run: cmake --build --preset fetch-sdl3 --parallel
+      # No game data here, so the game leaves at its first resource load,
+      # saying which file it could not find, with status 1. The run still
+      # starts SDL, the window, the renderer, the audio and the game's
+      # thread, and shuts them down. (The dummy video driver has no message
+      # box, so nothing waits for a click.)
+      - name: Smoke run under SDL's dummy drivers
+        shell: bash
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          exe=$(find build -type f \( -name retal -o -name retal.exe \) | head -1)
+          test -n "$exe"
+          status=0
+          "$exe" 2> smoke.txt || status=$?
+          cat smoke.txt
+          test "$status" -eq 1
+          grep -q "RETAL.00 was not found" smoke.txt
+      - name: Check the layout of the source
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv format
+          format/bin/pip install clang-format==18.1.3
+          PATH="$PWD/format/bin:$PATH" python3 tools/format.py --check | tee format.txt
+          grep -q "OK$" format.txt
+
+  # The same smoke run with the game and SDL built under the sanitizers:
+  # AddressSanitizer with LeakSanitizer and UndefinedBehaviorSanitizer, and
+  # ThreadSanitizer for the hand-over between the game's thread and SDL's.
+  # Any report fails the run (AddressSanitizer's own exit status is 1, the
+  # same as the expected one, so the output is checked too). setarch -R
+  # turns off address randomization, whose newer kernel defaults
+  # ThreadSanitizer cannot map around.
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address+undefined, thread]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL3 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxss-dev libxtst-dev libwayland-dev \
+            libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev
+      - name: Configure
+        run: |
+          flags="-fsanitize=${{ matrix.sanitizer }} -fno-sanitize-recover=all"
+          # Alignment is off because the flight model reads a word at an odd
+          # address, as the original does.
+          flags="$flags -fno-sanitize=alignment"
+          cmake --preset fetch-sdl3 -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            "-DCMAKE_C_FLAGS=${flags//+/,} -fno-omit-frame-pointer"
+      - name: Build
+        run: cmake --build --preset fetch-sdl3 --parallel
+      - name: Smoke runs
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          for exe in build/retal build/retal-headless; do
+            status=0
+            setarch -R "$exe" 2> smoke.txt || status=$?
+            cat smoke.txt
+            test "$status" -eq 1
+            grep -q "RETAL.00 was not found" smoke.txt
+            if grep -q "Sanitizer\|runtime error" smoke.txt; then exit 1; fi
+          done

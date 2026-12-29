@@ -1,0 +1,29 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Game and headless build, using an installed SDL3",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "fetch-sdl3",
+      "displayName": "Game and headless build, downloading and building SDL3",
+      "inherits": "default",
+      "cacheVariables": { "RETAL_FETCH_SDL3": "ON" }
+    },
+    {
+      "name": "headless",
+      "displayName": "retal-headless only; SDL3 is not needed",
+      "inherits": "default",
+      "cacheVariables": { "RETAL_BUILD_SDL3": "OFF" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "default", "configurePreset": "default", "configuration": "Release" },
+    { "name": "fetch-sdl3", "configurePreset": "fetch-sdl3", "configuration": "Release" },
+    { "name": "headless", "configurePreset": "headless", "configuration": "Release" }
+  ]
+}
